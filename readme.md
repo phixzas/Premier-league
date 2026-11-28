@@ -19,9 +19,10 @@ Lineup comes 1 hour before kickoff, too late. Model uses form + xG which already
 Every Monday 10am with latest results.
 
 ## Fixtures
-The Streamlit Predict tab uses the fixture list in `app.py` and shows only
-kickoffs within the next 24 hours, using UK local time. Update that list when
-the fixture schedule changes.
+The Streamlit Predict tab fetches the current Premier League season schedule
+and shows scheduled or in-progress matches in the next 24 hours, using UK local
+time. If the fixture service cannot be reached, the app reports the error
+rather than presenting an empty schedule as fact.
 
 ## Run
 Install dependencies:

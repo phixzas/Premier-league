@@ -1,9 +1,7 @@
-import io
 import os
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-import pandas as pd
 import requests
 from fastapi import FastAPI, HTTPException
 from fastapi import Header
@@ -11,6 +9,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from predictor import load_model, predict_game
+from fixtures import fetch_current_season_fixtures, select_next_24h_fixtures
+
+LIVE_MATCH_WINDOW = timedelta(hours=3)
 
 app = FastAPI(
     title="Premier League Predictor API",
@@ -100,6 +101,21 @@ def _build_prediction(home_raw: str, away_raw: str):
         most_likely_score_probability_pct=correct_score_probability,
     ), home, away
 
+def _fixture_status(
+    kickoff: datetime,
+    now: datetime,
+    next_24h: datetime,
+    full_time_result: object,
+) -> str | None:
+    if now <= kickoff <= next_24h:
+        return "SCHEDULED"
+
+    finished_results = {"H", "D", "A"}
+    has_finished = isinstance(full_time_result, str) and full_time_result.strip().upper() in finished_results
+    if now - LIVE_MATCH_WINDOW <= kickoff < now and not has_finished:
+        return "IN PROGRESS"
+    return None
+
 @app.get("/health")
 @app.get("/api/health")
 @app.get("/")
@@ -141,32 +157,17 @@ def get_next_24h_games(authorization: str | None = Header(default=None)):
 
     uk = ZoneInfo("Europe/London")
     now = datetime.now(uk)
-    next_24h = now + timedelta(hours=24)
 
-    # SAME CSV your Streamlit uses for retrain / real scores
-    # This has ALL 2026/27 E0 fixtures + results, with Date + Time
-    url = "https://www.football-data.co.uk/mmz4281/2627/E0.csv"
     try:
-        r = requests.get(url, timeout=20)
-        df = pd.read_csv(io.BytesIO(r.content))
-    except Exception as e:
+        season_fixtures = fetch_current_season_fixtures(now)
+        fixtures = select_next_24h_fixtures(season_fixtures, now)
+    except (requests.RequestException, ValueError, KeyError) as e:
         raise HTTPException(status_code=503, detail=f"Could not fetch fixtures: {e}")
 
     games = []
-    for _, row in df.iterrows():
-        try:
-            # E0.csv: Date = 21/11/2026, Time = 16:00
-            kickoff = datetime.strptime(f"{row['Date']} {row['Time']}", "%d/%m/%Y %H:%M").replace(tzinfo=uk)
-        except Exception:
-            continue
-
-        # SAME filter as your Streamlit: now <= kickoff <= now + 24h
-        if not (now <= kickoff <= next_24h):
-            continue
-
-        home_raw = str(row['HomeTeam'])
-        away_raw = str(row['AwayTeam'])
-
+    for fixture in fixtures:
+        home_raw = fixture["home_team"]
+        away_raw = fixture["away_team"]
         pred, home, away = _build_prediction(home_raw, away_raw)
         if pred is None:
             # Team not in model - skip like Streamlit does with warning
@@ -175,8 +176,8 @@ def get_next_24h_games(authorization: str | None = Header(default=None)):
         games.append({
             "home_team": home_raw,
             "away_team": away_raw,
-            "kickoff": kickoff.strftime("%Y-%m-%d %H:%M"),
-            "status": "SCHEDULED",
+            "kickoff": fixture["kickoff"].strftime("%Y-%m-%d %H:%M"),
+            "status": fixture["status"],
             "prediction": pred.model_dump(),
         })
 

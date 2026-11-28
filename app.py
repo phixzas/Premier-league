@@ -3,9 +3,15 @@ import pandas as pd, os, requests, subprocess
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from predictor import fix_name, load_model as load_prediction_model, predict_game
+from fixtures import fetch_current_season_fixtures, select_next_24h_fixtures
 
 st.set_page_config(page_title="Premier League Predictor", layout="wide")
 st.title("⚽ Complete - Premier League Predictor")
+
+@st.cache_data(ttl=300)
+def load_current_season_fixtures():
+    return fetch_current_season_fixtures(datetime.now(ZoneInfo("Europe/London")))
+
 
 attack, defence, league = load_prediction_model()
 LEAGUE_HOME = league.get('home_avg', 1.53)
@@ -36,32 +42,25 @@ with tab1:
     st.subheader("Fixtures for Next 24 Hours")
     st.write(f"League Avg Home {LEAGUE_HOME:.2f} - Away {LEAGUE_AWAY:.2f}")
 
-    fixtures = [
-        ("2026-11-21 13:30", "Man City", "Fulham"),
-        ("2026-11-21 16:00", "Bournemouth", "Nottingham Forest"),
-        ("2026-11-21 16:00", "Aston Villa", "Sunderland"),
-        ("2026-11-21 16:00", "Chelsea", "Leeds United"),
-        ("2026-11-21 16:00", "Coventry City", "Crystal Palace"),
-        ("2026-11-21 16:00", "Tottenham Hotspur", "Ipswich Town"),
-        ("2026-11-21 18:30", "Newcastle United", "Arsenal"),
-        ("2026-11-22 15:00", "Hull City", "Brighton & Hove Albion"),
-        ("2026-11-22 17:30", "Liverpool", "Manchester United"),
-        ("2026-11-23 21:00", "Brentford", "Everton"),
-    ]
-
     uk_timezone = ZoneInfo("Europe/London")
     now = datetime.now(uk_timezone)
-    next_24_hours = now + timedelta(hours=24)
-    fixtures = [
-        (kickoff, home, away)
-        for kickoff, home, away in fixtures
-        if now <= datetime.strptime(kickoff, "%Y-%m-%d %H:%M").replace(tzinfo=uk_timezone) <= next_24_hours
-    ]
+    fixture_error = None
+    try:
+        current_season_fixtures = load_current_season_fixtures()
+        fixtures = select_next_24h_fixtures(current_season_fixtures, now)
+    except (requests.RequestException, ValueError, KeyError) as error:
+        fixture_error = error
+        fixtures = []
 
-    if not fixtures:
+    if fixture_error is not None:
+        st.error(f"Could not load current Premier League fixtures: {fixture_error}")
+    elif not fixtures:
         st.info("No fixtures scheduled in the next 24 hours.")
 
-    for dt, home_raw, away_raw in fixtures:
+    for fixture in fixtures:
+        dt = fixture["kickoff"].strftime("%Y-%m-%d %H:%M")
+        home_raw = fixture["home_team"]
+        away_raw = fixture["away_team"]
         res, home, away = predict_game(home_raw, away_raw)
         if res is None:
             st.warning(f"**{dt} - {home_raw} vs {away_raw}** -> After fix: `{home}` vs `{away}` - NOT in model. Check expander above for correct names.")
@@ -72,7 +71,7 @@ with tab1:
         elif over < 40: decision = "✅ BET UNDER 2.5"
         elif p_h > 55: decision = "⚠️ LEAN HOME"
         st.markdown(f"### {home_raw} vs {away_raw}")
-        st.write(f"📅 {dt} | Expected: {ph:.2f} - {pa:.2f} | **{decision}**")
+        st.write(f"📅 {dt} UK | {fixture['status']} | Expected: {ph:.2f} - {pa:.2f} | **{decision}**")
         c1, c2, c3 = st.columns(3)
         c1.metric("Home Win", f"{p_h:.1f}%")
         c2.metric("Draw", f"{p_d:.1f}%")
