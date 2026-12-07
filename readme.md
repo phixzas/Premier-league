@@ -22,6 +22,13 @@ Lagos time (17:00 UTC). The workflow can also be started manually from the
 repository's Actions tab. Scheduled workflows require Actions to be enabled and
 the default branch to contain `.github/workflows/retrain.yml`.
 
+The app's **Retrain Now** button starts that same GitHub Actions workflow. To
+enable it on Streamlit Community Cloud, add a fine-grained GitHub token as
+`GITHUB_TOKEN` in the app's Secrets settings. Limit the token to this repository
+with **Actions: Read and write** permission; do not put the token in source code.
+The workflow itself uses its own `contents: write` permission to commit trained
+artifacts.
+
 ## Fixtures
 The Streamlit Predict tab fetches the current Premier League season schedule
 and shows scheduled or in-progress matches in the next 24 hours, using UK local

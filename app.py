@@ -1,9 +1,11 @@
 import streamlit as st
-import pandas as pd, os, requests, subprocess, sys
+import pandas as pd, os, requests
+from streamlit.errors import StreamlitSecretNotFoundError
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from predictor import fix_name, load_model as load_prediction_model, predict_game
 from fixtures import fetch_current_season_fixtures, select_next_24h_fixtures
+from github_actions import dispatch_retraining
 
 st.set_page_config(page_title="Premier League Predictor", layout="wide")
 st.title("⚽ Complete - Premier League Predictor")
@@ -245,31 +247,31 @@ with tab4:
         if not is_monday and not allow_override:
             st.error("Blocked: Today no be Monday. Tick the checkbox if you really want force am.")
         else:
-            with st.spinner("Downloading + Retraining..."):
+            token = os.environ.get("GITHUB_TOKEN")
+            if not token:
                 try:
-                    os.makedirs("Data", exist_ok=True)
-                    url = "https://www.football-data.co.uk/mmz4281/2627/E0.csv"
-                    r = requests.get(url, timeout=20)
-                    r.raise_for_status()
-                    open("Data/2627.csv", "wb").write(r.content)
-                    st.write("Downloaded 2627.csv")
-                    result = subprocess.run(
-                        [sys.executable, "train_model.py"],
-                        capture_output=True,
-                        text=True,
-                    )
-                    st.code(result.stdout[-2000:])
-                    if result.stderr:
-                        st.code(result.stderr[-1000:])
-                    if result.returncode != 0:
-                        raise RuntimeError(f"Training failed with exit code {result.returncode}.")
-                    load_prediction_model.cache_clear()
-                    attack, defence, league = load_prediction_model()
-                    LEAGUE_HOME = league.get("home_avg", 1.53)
-                    LEAGUE_AWAY = league.get("away_avg", 1.20)
-                    st.success("Retrain done! The updated model is now loaded.")
-                    st.write(f"Retrained on: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
-                except Exception as e:
-                    st.error(f"Error: {e}")
+                    token = st.secrets.get("GITHUB_TOKEN")
+                except StreamlitSecretNotFoundError:
+                    token = None
+            if not token:
+                st.error(
+                    "GitHub retraining is not configured. Add GITHUB_TOKEN to "
+                    "the Streamlit app secrets."
+                )
+            else:
+                with st.spinner("Starting retraining on GitHub..."):
+                    try:
+                        dispatch_retraining(token)
+                    except (requests.RequestException, RuntimeError) as error:
+                        st.error(f"Could not start GitHub retraining: {error}")
+                    else:
+                        st.success(
+                            "GitHub retraining started. After it succeeds, the "
+                            "updated model files will be committed to GitHub."
+                        )
+                        st.markdown(
+                            "[View the workflow run](https://github.com/"
+                            "phixzas/Premier-league/actions/workflows/retrain.yml)"
+                        )
     st.divider()
-    st.write("**Automatic retraining:** GitHub Actions runs every Monday at 6:00 PM Lagos time (17:00 UTC), even if your PC is off.")
+    st.write("**Automatic retraining:** GitHub Actions runs every Monday at 6:00 PM Lagos time (17:00 UTC), even if your PC is off. You can also start the same GitHub training workflow with the button above.")
