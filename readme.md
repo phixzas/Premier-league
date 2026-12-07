@@ -16,7 +16,11 @@ Context-aware ML model for Premier League: Over/Under 2.5 + 1X2 + Correct Score 
 Lineup comes 1 hour before kickoff, too late. Model uses form + xG which already capture missing players effect.
 
 ## Auto Retrain
-Every Monday 10am with latest results.
+GitHub Actions downloads the latest season results, retrains the model, and
+commits the updated dataset and model artifacts every Monday at 6:00 PM
+Lagos time (17:00 UTC). The workflow can also be started manually from the
+repository's Actions tab. Scheduled workflows require Actions to be enabled and
+the default branch to contain `.github/workflows/retrain.yml`.
 
 ## Fixtures
 The Streamlit Predict tab fetches the current Premier League season schedule

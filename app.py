@@ -1,5 +1,5 @@
 import streamlit as st
-import pandas as pd, os, requests, subprocess
+import pandas as pd, os, requests, subprocess, sys
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from predictor import fix_name, load_model as load_prediction_model, predict_game
@@ -227,14 +227,14 @@ with tab3:
 
 # --- TAB 4 ---
 with tab4:
-    st.subheader("Retrain V9 - ONLY Monday 10am")
-    st.write("Do NOT retrain after every game. Retrain only Monday 10am, after all weekend games don finish.")
+    st.subheader("Retrain V9 - Mondays at 6pm Lagos time")
+    st.write("Do NOT retrain after every game. Retrain on Monday after all weekend games don finish.")
     today = datetime.now()
     day_name = today.strftime("%A")
     st.write(f"Today na: **{day_name} {today.strftime('%Y-%m-%d %H:%M')}**")
     is_monday = today.weekday() == 0
     if not is_monday:
-        st.warning(f"⛔ Today na {day_name}, no be Monday. Retrain go wait till Monday 10am.")
+        st.warning(f"⛔ Today na {day_name}, no be Monday. Automatic retraining go run Monday at 6pm Lagos time.")
         st.write("Why? If you retrain now, model go learn half-weekend only, e go spoil your accuracy.")
         st.write("Real results: Go Tab 2 after game + 3 hours. Retrain: Monday only.")
         allow_override = st.checkbox("I know wetin I dey do - Force retrain today (not recommended)")
@@ -250,16 +250,26 @@ with tab4:
                     os.makedirs("Data", exist_ok=True)
                     url = "https://www.football-data.co.uk/mmz4281/2627/E0.csv"
                     r = requests.get(url, timeout=20)
+                    r.raise_for_status()
                     open("Data/2627.csv", "wb").write(r.content)
                     st.write("Downloaded 2627.csv")
-                    result = subprocess.run(["python", "train_v9_complete.py"], capture_output=True, text=True)
+                    result = subprocess.run(
+                        [sys.executable, "train_model.py"],
+                        capture_output=True,
+                        text=True,
+                    )
                     st.code(result.stdout[-2000:])
                     if result.stderr:
                         st.code(result.stderr[-1000:])
-                    st.success("Retrain Done! Press R or reload app to see new model.")
-                    st.write(f"Retrained on: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} - Monday")
+                    if result.returncode != 0:
+                        raise RuntimeError(f"Training failed with exit code {result.returncode}.")
+                    load_prediction_model.cache_clear()
+                    attack, defence, league = load_prediction_model()
+                    LEAGUE_HOME = league.get("home_avg", 1.53)
+                    LEAGUE_AWAY = league.get("away_avg", 1.20)
+                    st.success("Retrain done! The updated model is now loaded.")
+                    st.write(f"Retrained on: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
                 except Exception as e:
                     st.error(f"Error: {e}")
     st.divider()
-    st.write("**For Auto Monday 10am even if PC off:**")
-    st.write("Use GitHub Actions - `.github/workflows/retrain.yml` with cron `0 9 * * 1` (09:00 UTC = 10:00 WAT). GitHub go retrain for you even if your laptop off.")
+    st.write("**Automatic retraining:** GitHub Actions runs every Monday at 6:00 PM Lagos time (17:00 UTC), even if your PC is off.")

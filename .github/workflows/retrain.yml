@@ -1,10 +1,13 @@
-name: V9 Auto Retrain Monday 10am
+name: Weekly Model Retraining
 
 on:
   schedule:
-    # 09:00 UTC = 10:00 AM WAT (Lagos)
-    - cron: '0 9 * * 1'
-  workflow_dispatch: # Allow manual run - press button to test now
+    # 17:00 UTC = 18:00 West Africa Time (Lagos)
+    - cron: '0 17 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   retrain:
@@ -20,29 +23,28 @@ jobs:
 
       - name: Install packages
         run: |
-          pip install pandas numpy requests
+          python -m pip install pandas numpy
 
       - name: Download latest Premier League data
         run: |
           mkdir -p Data
-          # 2627 na current season - your code use 2526, na old season
-          curl -L "https://www.football-data.co.uk/mmz4281/2627/E0.csv" -o Data/2627.csv
-          echo "Downloaded $(wc -l < Data/2627.csv) lines"
-          tail -3 Data/2627.csv
+          curl --fail --location --silent --show-error \
+            "https://www.football-data.co.uk/mmz4281/2627/E0.csv" \
+            --output Data/2627.csv
 
-      - name: Retrain V9 Complete
+      - name: Train model
         run: |
-          python train_v9_complete.py
+          python train_model.py
 
-      - name: Save retrain log with time/date
+      - name: Commit updated data and model to GitHub
         run: |
-          echo "Retrained at: $(date)" >> logs/retrain_history.txt
-          ls -lh *.pkl
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Data/2627.csv Notebook/attack.pkl Notebook/defence.pkl Notebook/league_avg.pkl Notebook/processed_history.csv
+          if git diff --cached --quiet; then
+            echo "Training produced no changes to commit."
+          else
+            git commit -m "Retrain model $(date -u +'%Y-%m-%d')"
+            git push
 
-      - name: Commit new model back to GitHub
-        run: |
-          git config --local user.email "auto@retrain.com"
-          git config --local user.name "V9 Auto Retrain"
-          git add attack.pkl defence.pkl league_avg.pkl processed_history.csv logs/
-          git commit -m "Auto retrain $(date +'%Y-%m-%d %H:%M') - Monday 10am" || echo "No changes"
-          git push
+          fi
